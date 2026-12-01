@@ -42,11 +42,11 @@ docker run -d --name deeix-pro --restart unless-stopped -e CF_TOKEN ssfun/deeix-
 
 ## 应用补丁
 
-基准为上游 `0.4.2`，固定提交见 [upstream.json](upstream.json)。要求 Python 3、Git；构建依赖遵循上游 README。
+基准为上游 `0.4.6`，固定提交见 [upstream.json](upstream.json)。要求 Python 3、Git；构建依赖遵循上游 README。
 
 ```bash
 git clone https://github.com/DEEIX-AI/DEEIX-Chat.git .upstream/DEEIX-Chat
-git -C .upstream/DEEIX-Chat checkout 08e1f8bbca29ef89b4c8002df1db8b2a3583c420
+git -C .upstream/DEEIX-Chat checkout e186de01a91052ce7d4feb8ce7a0dddae6251db2
 python3 scripts/apply_upstream_patches.py --check .upstream/DEEIX-Chat
 python3 scripts/apply_upstream_patches.py .upstream/DEEIX-Chat
 ```

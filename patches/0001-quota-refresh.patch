@@ -1,8 +1,276 @@
+diff --git a/apps/web/features/admin/components/sections/billing/billing-dialogs.tsx b/apps/web/features/admin/components/sections/billing/billing-dialogs.tsx
+index 892cc4c..3f6d7ad 100644
+--- a/apps/web/features/admin/components/sections/billing/billing-dialogs.tsx
++++ b/apps/web/features/admin/components/sections/billing/billing-dialogs.tsx
+@@ -196,6 +196,19 @@ export function PlanBillingDialog({
+                         </SelectContent>
+                       </Select>
+                     </div>
++                    <div className="space-y-1">
++                      <p className="text-xs text-muted-foreground">{t("plans.quotaRefreshInterval")}</p>
++                      <Select value={planForm.quotaRefreshInterval} onValueChange={(value) => setPlanForm({ ...planForm, quotaRefreshInterval: value === "day" ? "day" : "month" })}>
++                        <SelectTrigger aria-label={t("plans.quotaRefreshInterval")}>
++                          <SelectValue />
++                        </SelectTrigger>
++                        <SelectContent>
++                          <SelectItem value="day">{t("plans.quotaIntervals.day")}</SelectItem>
++                          <SelectItem value="month">{t("plans.quotaIntervals.month")}</SelectItem>
++                        </SelectContent>
++                      </Select>
++                      <p className="text-xs text-muted-foreground">{t("plans.quotaRefreshHint")}</p>
++                    </div>
+                     <div className="space-y-1">
+                       <p className="text-xs text-muted-foreground">{t("plans.periodCredit")}</p>
+                       <Input value={planForm.periodCredit} type="number" min="0" step="0.01" onChange={(event) => setPlanForm({ ...planForm, periodCredit: event.target.value })} />
+diff --git a/apps/web/features/admin/components/sections/billing/billing-tables.tsx b/apps/web/features/admin/components/sections/billing/billing-tables.tsx
+index fb519ab..c06a10d 100644
+--- a/apps/web/features/admin/components/sections/billing/billing-tables.tsx
++++ b/apps/web/features/admin/components/sections/billing/billing-tables.tsx
+@@ -79,7 +79,7 @@ export function PeriodBillingTable({
+                   <TableCell className="py-1.5">
+                     <span>
+                       {formatCreditUSD(plan.periodCreditUSD)}
+-                      <span className="ml-1 text-xs text-muted-foreground">{t("plans.perPeriod")}</span>
++                      <span className="ml-1 text-xs text-muted-foreground">{t(plan.quotaRefreshInterval === "day" ? "plans.perDay" : "plans.perMonth")}</span>
+                     </span>
+                   </TableCell>
+                   <TableCell stickyEnd className="w-[56px] py-1.5 text-right">
+diff --git a/apps/web/features/admin/hooks/use-admin-billing-plans.ts b/apps/web/features/admin/hooks/use-admin-billing-plans.ts
+index 5b970c9..f67fef7 100644
+--- a/apps/web/features/admin/hooks/use-admin-billing-plans.ts
++++ b/apps/web/features/admin/hooks/use-admin-billing-plans.ts
+@@ -33,6 +33,7 @@ export function useAdminBillingPlans({ setPlans }: UseAdminBillingPlansOptions)
+         amountUSD: parsePrice(planForm.amount),
+         currency: "USD",
+         billingInterval: planForm.billingInterval,
++        quotaRefreshInterval: planForm.quotaRefreshInterval,
+         periodCreditUSD: parsePrice(planForm.periodCredit),
+         permissionGroupID: Number(planForm.permissionGroupID) || undefined,
+       });
+diff --git a/apps/web/features/admin/model/billing-settings.ts b/apps/web/features/admin/model/billing-settings.ts
+index 94a3bd7..a3ad268 100644
+--- a/apps/web/features/admin/model/billing-settings.ts
++++ b/apps/web/features/admin/model/billing-settings.ts
+@@ -49,6 +49,7 @@ export type PlanFormState = {
+   description: string;
+   amount: string;
+   billingInterval: string;
++  quotaRefreshInterval: "day" | "month";
+   periodCredit: string;
+   permissionGroupID: string;
+ };
+@@ -268,6 +269,7 @@ export function createPlanFormState(plan: AdminBillingPlanDTO, defaultPermission
+     description: plan.description || "",
+     amount: String((defaultPrice?.amountCents ?? 0) / 100),
+     billingInterval: defaultPrice?.billingInterval || "month",
++    quotaRefreshInterval: plan.quotaRefreshInterval === "day" ? "day" : "month",
+     periodCredit: String(plan.periodCreditUSD ?? 0),
+     permissionGroupID,
+   };
+diff --git a/apps/web/features/settings/components/sections/subscription/settings-subscription.tsx b/apps/web/features/settings/components/sections/subscription/settings-subscription.tsx
+index 7510616..2410337 100644
+--- a/apps/web/features/settings/components/sections/subscription/settings-subscription.tsx
++++ b/apps/web/features/settings/components/sections/subscription/settings-subscription.tsx
+@@ -132,6 +132,7 @@ export function SettingsSubscription() {
+   const planFeatureLabels = React.useMemo(
+     () => ({
+       monthlyCredit: (credit: string) => t("plans.features.monthlyCredit", { credit }),
++      dailyCredit: (credit: string) => t("plans.features.dailyCredit", { credit }),
+       freeModelsNotIncluded: t("plans.features.freeModelsNotIncluded"),
+     }),
+     [t],
+diff --git a/apps/web/features/settings/components/sections/subscription/subscription-summary.tsx b/apps/web/features/settings/components/sections/subscription/subscription-summary.tsx
+index 7afe04c..d1b5b3c 100644
+--- a/apps/web/features/settings/components/sections/subscription/subscription-summary.tsx
++++ b/apps/web/features/settings/components/sections/subscription/subscription-summary.tsx
+@@ -51,6 +51,7 @@ type SubscriptionEntitlementQueueLabels = {
+ 
+ type PlanFeatureLabels = {
+   monthlyCredit: (credit: string) => string;
++  dailyCredit: (credit: string) => string;
+   freeModelsNotIncluded: string;
+ };
+ 
+@@ -310,7 +311,7 @@ export function SubscriptionSummary({
+                 <p className="text-xs font-medium">{t("currentSubscription.title")}</p>
+                 <p className="truncate text-sm font-semibold">{currentPlan?.name ?? t("currentSubscription.none")}</p>
+                 <p className="text-xs text-muted-foreground">
+-                  {currentPlan ? `${formatPlanPrice(currentPrice, intervalLabels, billingDisplay)} · ${t("plans.features.monthlyCredit", { credit: formatPlanCredit(periodCredit, billingDisplay) })}` : t("currentSubscription.empty")}
++                  {currentPlan ? `${formatPlanPrice(currentPrice, intervalLabels, billingDisplay)} · ${t(currentPlan.quotaRefreshInterval === "day" ? "plans.features.dailyCredit" : "plans.features.monthlyCredit", { credit: formatPlanCredit(periodCredit, billingDisplay) })}` : t("currentSubscription.empty")}
+                 </p>
+               </div>
+               <div className="flex shrink-0 items-center gap-2">
+@@ -344,6 +345,12 @@ export function SubscriptionSummary({
+                     ? `${formatShortDate(billingOverview.periodStartAt, locale)} - ${formatShortDate(billingOverview.periodEndAt, locale)}`
+                     : t("periodUsage.currentPeriod")}
+                 </p>
++                <p className="text-xs text-muted-foreground">
++                  {t(currentPlan?.quotaRefreshInterval === "day" ? "periodUsage.daily" : "periodUsage.monthly")}
++                  {billingOverview?.periodEndAt ? ` · ${t("periodUsage.nextRefresh", {
++                    time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "long" }).format(new Date(billingOverview.periodEndAt)),
++                  })}` : ""}
++                </p>
+               </div>
+               <p className="shrink-0 text-xs font-medium text-muted-foreground">{Math.round(periodPercent)}%</p>
+             </div>
+diff --git a/apps/web/features/settings/hooks/use-settings-billing-overview.ts b/apps/web/features/settings/hooks/use-settings-billing-overview.ts
+index ee20032..962e64a 100644
+--- a/apps/web/features/settings/hooks/use-settings-billing-overview.ts
++++ b/apps/web/features/settings/hooks/use-settings-billing-overview.ts
+@@ -76,6 +76,47 @@ export function useSettingsBillingOverview(accessToken: string, user: UserDTO |
+     };
+   }, [accessToken, resolveErrorMessage, t, user]);
+ 
++  React.useEffect(() => {
++    const end = Date.parse(billingOverview?.periodEndAt ?? "");
++    if (!Number.isFinite(end)) return;
++    let disposed = false;
++    let pending = false;
++    let timer: ReturnType<typeof setTimeout>;
++    const refresh = async () => {
++      if (disposed || pending) return;
++      if (Date.now() < end) {
++        timer = setTimeout(() => { void refresh(); }, Math.min(end - Date.now() + 250, 86_400_000));
++        return;
++      }
++      pending = true;
++      try {
++        const [data, daily] = await Promise.all([getBillingOverview(accessToken), listBillingDailyUsage(accessToken)]);
++        if (!disposed && Date.parse(data.overview?.periodEndAt ?? "") > end) {
++          setBillingOverview(data.overview);
++          setDailyUsage(daily ?? []);
++        }
++      } catch {
++        // Retry below without interrupting the current page.
++      } finally {
++        pending = false;
++        if (!disposed) timer = setTimeout(() => { void refresh(); }, 60_000);
++      }
++    };
++    const onVisible = () => {
++      if (document.visibilityState === "visible" && Date.now() >= end) {
++        clearTimeout(timer);
++        void refresh();
++      }
++    };
++    timer = setTimeout(() => { void refresh(); }, Math.min(Math.max(end - Date.now() + 250, 1_000), 86_400_000));
++    document.addEventListener("visibilitychange", onVisible);
++    return () => {
++      disposed = true;
++      clearTimeout(timer);
++      document.removeEventListener("visibilitychange", onVisible);
++    };
++  }, [accessToken, billingOverview]);
++
+   return {
+     viewer,
+     billingPlans,
+diff --git a/apps/web/features/settings/model/subscription-format.ts b/apps/web/features/settings/model/subscription-format.ts
+index d542162..cc02589 100644
+--- a/apps/web/features/settings/model/subscription-format.ts
++++ b/apps/web/features/settings/model/subscription-format.ts
+@@ -310,11 +310,11 @@ export function resolveEPayTypeLabel(type: string, labels: { alipay: string; wxp
+ 
+ export function resolvePlanFeatures(
+   plan: BillingPlanDTO,
+-  labels: { monthlyCredit: (credit: string) => string; freeModelsNotIncluded: string },
++  labels: { monthlyCredit: (credit: string) => string; dailyCredit: (credit: string) => string; freeModelsNotIncluded: string },
+   billingDisplay: BillingDisplayOptions = DEFAULT_BILLING_DISPLAY,
+ ): string[] {
+   const fallback = [
+-    labels.monthlyCredit(formatPlanCredit(plan.periodCreditUSD, billingDisplay)),
++    (plan.quotaRefreshInterval === "day" ? labels.dailyCredit : labels.monthlyCredit)(formatPlanCredit(plan.periodCreditUSD, billingDisplay)),
+     labels.freeModelsNotIncluded,
+   ];
+   // Invalid admin-entered feature JSON parses to undefined and falls through to the fallback.
+diff --git a/apps/web/i18n/messages/en-US/admin-billing.json b/apps/web/i18n/messages/en-US/admin-billing.json
+index a7e9d9b..1840f00 100644
+--- a/apps/web/i18n/messages/en-US/admin-billing.json
++++ b/apps/web/i18n/messages/en-US/admin-billing.json
+@@ -62,7 +62,12 @@
+     "name": "Name",
+     "description": "Description",
+     "price": "Price",
+-    "interval": "Interval",
++    "interval": "Subscription interval",
++    "quotaRefreshInterval": "Quota refresh interval",
++    "quotaRefreshHint": "Refreshes at midnight in the server time zone, on the 1st for monthly quotas. Unused credit does not roll over.",
++    "quotaIntervals": {"day": "Daily", "month": "Monthly"},
++    "perDay": "/ day",
++    "perMonth": "/ month",
+     "periodCredit": "Period credit",
+     "permissionGroup": "Permission group",
+     "permissionGroupDescription": "Users subscribed to this plan automatically gain this permission group's model access.",
+diff --git a/apps/web/i18n/messages/en-US/settings.json b/apps/web/i18n/messages/en-US/settings.json
+index 72f34dd..ca2d099 100644
+--- a/apps/web/i18n/messages/en-US/settings.json
++++ b/apps/web/i18n/messages/en-US/settings.json
+@@ -490,6 +490,9 @@
+       "subscribe": "Subscribe"
+     },
+     "periodUsage": {
++      "daily": "Daily refresh · no rollover",
++      "monthly": "Monthly refresh · no rollover",
++      "nextRefresh": "Next refresh: {time}",
+       "title": "Plan usage",
+       "currentPeriod": "Current billing period",
+       "used": "Used {value}",
+@@ -630,6 +633,7 @@
+         "freeBlocked": "Base plan"
+       },
+       "features": {
++        "dailyCredit": "{credit} daily credit",
+         "monthlyCredit": "{credit} monthly credit",
+         "freeModelsNotIncluded": "Free models do not count toward the credit."
+       }
+diff --git a/apps/web/i18n/messages/zh-CN/admin-billing.json b/apps/web/i18n/messages/zh-CN/admin-billing.json
+index 32cf2e8..5641878 100644
+--- a/apps/web/i18n/messages/zh-CN/admin-billing.json
++++ b/apps/web/i18n/messages/zh-CN/admin-billing.json
+@@ -62,7 +62,12 @@
+     "name": "名称",
+     "description": "说明",
+     "price": "价格",
+-    "interval": "周期",
++    "interval": "订阅周期",
++    "quotaRefreshInterval": "配额刷新周期",
++    "quotaRefreshHint": "按服务器时区零点刷新，月额度在每月 1 日刷新；未用完额度不结转。",
++    "quotaIntervals": {"day": "按日", "month": "按月"},
++    "perDay": "/ 日",
++    "perMonth": "/ 月",
+     "periodCredit": "周期用量额度",
+     "permissionGroup": "权限组",
+     "permissionGroupDescription": "订阅此套餐的用户自动获得该权限组的模型访问权限。",
+diff --git a/apps/web/i18n/messages/zh-CN/settings.json b/apps/web/i18n/messages/zh-CN/settings.json
+index 52602de..5307722 100644
+--- a/apps/web/i18n/messages/zh-CN/settings.json
++++ b/apps/web/i18n/messages/zh-CN/settings.json
+@@ -490,8 +490,11 @@
+       "subscribe": "订阅"
+     },
+     "periodUsage": {
++      "daily": "每日刷新 · 不结转",
++      "monthly": "每月刷新 · 不结转",
++      "nextRefresh": "下次刷新：{time}",
+       "title": "套餐使用情况",
+-      "currentPeriod": "当前计费周期",
++      "currentPeriod": "当前配额周期",
+       "used": "已使用 {value}",
+       "total": "总额度 {value}"
+     },
+@@ -630,6 +633,7 @@
+         "freeBlocked": "基础方案"
+       },
+       "features": {
++        "dailyCredit": "{credit} 日额度",
+         "monthlyCredit": "{credit} 月额度",
+         "freeModelsNotIncluded": "免费模型不计入额度"
+       }
 diff --git a/backend/docs/docs.go b/backend/docs/docs.go
-index ac03d51..5658642 100644
+index 4e0ed54..20fe96d 100644
 --- a/backend/docs/docs.go
 +++ b/backend/docs/docs.go
-@@ -16275,6 +16275,7 @@ const docTemplate = `{
+@@ -20027,6 +20027,7 @@ const docTemplate = `{
                  "periodCreditUSD",
                  "permissionGroupID",
                  "prices",
@@ -10,7 +278,7 @@ index ac03d51..5658642 100644
                  "sortOrder"
              ],
              "properties": {
-@@ -16313,6 +16314,13 @@ const docTemplate = `{
+@@ -20065,6 +20066,13 @@ const docTemplate = `{
                          "$ref": "#/definitions/BillingPriceResponse"
                      }
                  },
@@ -24,7 +292,7 @@ index ac03d51..5658642 100644
                  "sortOrder": {
                      "type": "integer"
                  }
-@@ -26338,6 +26346,13 @@ const docTemplate = `{
+@@ -32555,6 +32563,13 @@ const docTemplate = `{
                  "permissionGroupID": {
                      "type": "integer",
                      "x-nullable": true
@@ -39,10 +307,10 @@ index ac03d51..5658642 100644
              }
          },
 diff --git a/backend/docs/swagger.json b/backend/docs/swagger.json
-index 5efb42e..76e008e 100644
+index 17f5622..2b5e949 100644
 --- a/backend/docs/swagger.json
 +++ b/backend/docs/swagger.json
-@@ -16268,6 +16268,7 @@
+@@ -20020,6 +20020,7 @@
                  "periodCreditUSD",
                  "permissionGroupID",
                  "prices",
@@ -50,7 +318,7 @@ index 5efb42e..76e008e 100644
                  "sortOrder"
              ],
              "properties": {
-@@ -16306,6 +16307,13 @@
+@@ -20058,6 +20059,13 @@
                          "$ref": "#/definitions/BillingPriceResponse"
                      }
                  },
@@ -64,7 +332,7 @@ index 5efb42e..76e008e 100644
                  "sortOrder": {
                      "type": "integer"
                  }
-@@ -26331,6 +26339,13 @@
+@@ -32548,6 +32556,13 @@
                  "permissionGroupID": {
                      "type": "integer",
                      "x-nullable": true
@@ -79,10 +347,10 @@ index 5efb42e..76e008e 100644
              }
          },
 diff --git a/backend/docs/swagger.yaml b/backend/docs/swagger.yaml
-index a59a245..b2bf0c9 100644
+index 57ce68b..ceae59a 100644
 --- a/backend/docs/swagger.yaml
 +++ b/backend/docs/swagger.yaml
-@@ -1143,6 +1143,11 @@ definitions:
+@@ -1271,6 +1271,11 @@ definitions:
          items:
            $ref: '#/definitions/BillingPriceResponse'
          type: array
@@ -94,7 +362,7 @@ index a59a245..b2bf0c9 100644
        sortOrder:
          type: integer
      required:
-@@ -1156,6 +1161,7 @@ definitions:
+@@ -1284,6 +1289,7 @@ definitions:
      - periodCreditUSD
      - permissionGroupID
      - prices
@@ -102,7 +370,7 @@ index a59a245..b2bf0c9 100644
      - sortOrder
      type: object
    BillingPlanResponseDoc:
-@@ -8192,6 +8198,11 @@ definitions:
+@@ -10117,6 +10123,11 @@ definitions:
        permissionGroupID:
          type: integer
          x-nullable: true
@@ -170,10 +438,10 @@ index 0000000..f02596b
 +	}
 +}
 diff --git a/backend/internal/application/billing/service.go b/backend/internal/application/billing/service.go
-index fe1edb8..f549bb0 100644
+index 17cb29a..ca80acf 100644
 --- a/backend/internal/application/billing/service.go
 +++ b/backend/internal/application/billing/service.go
-@@ -319,13 +319,14 @@ type resolvedTieredPricingTier struct {
+@@ -322,13 +322,14 @@ type resolvedTieredPricingTier struct {
  
  // PlanUpdateInput 定义周期套餐保存入参。
  type PlanUpdateInput struct {
@@ -195,7 +463,7 @@ index fe1edb8..f549bb0 100644
  }
  
  // PaymentOrderInput 定义创建支付单入参。
-@@ -554,16 +555,17 @@ func (s *Service) ListPlans(ctx context.Context) ([]BillingPlanView, error) {
+@@ -557,16 +558,17 @@ func (s *Service) ListPlans(ctx context.Context) ([]BillingPlanView, error) {
  	results := make([]BillingPlanView, 0, len(plans))
  	for _, item := range plans {
  		results = append(results, BillingPlanView{
@@ -223,7 +491,7 @@ index fe1edb8..f549bb0 100644
  		})
  	}
  
-@@ -1083,16 +1085,24 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
+@@ -1086,16 +1088,24 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
  		return nil, err
  	}
  
@@ -257,7 +525,7 @@ index fe1edb8..f549bb0 100644
  	}
  	price := &domainbilling.Price{
  		PlanID:          current.ID,
-@@ -1107,15 +1117,16 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
+@@ -1110,15 +1120,16 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint, input PlanUpdateI
  		return nil, mapPlanMutationError(err)
  	}
  	return &BillingPlanView{
@@ -283,7 +551,7 @@ index fe1edb8..f549bb0 100644
  		Prices: []BillingPriceView{
  			{
  				PlanID:          plan.ID,
-@@ -1476,7 +1487,6 @@ func (s *Service) currentPeriodPlan(
+@@ -1500,7 +1511,6 @@ func (s *Service) currentPeriodPlan(
  	userID uint,
  	now time.Time,
  ) (domainbilling.Plan, time.Time, time.Time, error) {
@@ -291,7 +559,7 @@ index fe1edb8..f549bb0 100644
  	subscriptions, planMap, err := s.listSubscriptionEntitlements(ctx, []uint{userID}, now)
  	if err != nil {
  		return domainbilling.Plan{}, time.Time{}, time.Time{}, err
-@@ -1487,13 +1497,15 @@ func (s *Service) currentPeriodPlan(
+@@ -1511,13 +1521,15 @@ func (s *Service) currentPeriodPlan(
  		if planErr != nil {
  			return domainbilling.Plan{}, time.Time{}, time.Time{}, planErr
  		}
@@ -309,7 +577,7 @@ index fe1edb8..f549bb0 100644
  }
  
  func (s *Service) listSubscriptionEntitlements(
-@@ -1651,14 +1663,15 @@ func subscriptionEndsAfter(left domainbilling.Subscription, right domainbilling.
+@@ -1675,14 +1687,15 @@ func subscriptionEndsAfter(left domainbilling.Subscription, right domainbilling.
  
  func toBillingPlanView(plan domainbilling.Plan) BillingPlanView {
  	return BillingPlanView{
@@ -333,7 +601,7 @@ index fe1edb8..f549bb0 100644
  	}
  }
  
-@@ -2770,8 +2783,19 @@ func (s *Service) ListDailyUsage(ctx context.Context, userID uint, days int, now
+@@ -2852,8 +2865,19 @@ func (s *Service) ListDailyUsage(ctx context.Context, userID uint, days int, now
  	return results, nil
  }
  
@@ -354,7 +622,7 @@ index fe1edb8..f549bb0 100644
  	createdAt, err := s.repo.GetUserCreatedAt(ctx, userID)
  	if err != nil {
  		return nil, err
-@@ -2913,14 +2937,15 @@ func (s *Service) GetBillingOverview(ctx context.Context, userID uint, now time.
+@@ -2995,14 +3019,15 @@ func (s *Service) GetBillingOverview(ctx context.Context, userID uint, now time.
  		remainingNanousd = 0
  	}
  	planView := BillingPlanView{
@@ -394,7 +662,7 @@ index a4f6b0c..32abd0b 100644
  	repo := &billingRepositoryStub{
  		mode: "period",
 diff --git a/backend/internal/application/billing/view.go b/backend/internal/application/billing/view.go
-index 03285d0..a65484c 100644
+index 92cfa6f..918f569 100644
 --- a/backend/internal/application/billing/view.go
 +++ b/backend/internal/application/billing/view.go
 @@ -19,16 +19,17 @@ type BillingPriceView struct {
@@ -474,7 +742,7 @@ index 0000000..cb89d73
 +	}
 +}
 diff --git a/backend/internal/domain/billing/types.go b/backend/internal/domain/billing/types.go
-index 40a9f69..a4c2b9e 100644
+index 7ab7f5e..877d183 100644
 --- a/backend/internal/domain/billing/types.go
 +++ b/backend/internal/domain/billing/types.go
 @@ -54,19 +54,43 @@ func NormalizeInterval(value string) string {
@@ -533,7 +801,7 @@ index 40a9f69..a4c2b9e 100644
  
  // Price 表示套餐价格版本。
 diff --git a/backend/internal/infra/persistence/models/billing.go b/backend/internal/infra/persistence/models/billing.go
-index 8f48017..d5afbdc 100644
+index 625f354..bd3c335 100644
 --- a/backend/internal/infra/persistence/models/billing.go
 +++ b/backend/internal/infra/persistence/models/billing.go
 @@ -14,14 +14,15 @@ const (
@@ -799,10 +1067,10 @@ index 0000000..8d6175c
 +	}
 +}
 diff --git a/backend/internal/infra/persistence/postgres/billing/repository.go b/backend/internal/infra/persistence/postgres/billing/repository.go
-index d67293f..aaad682 100644
+index c92eac0..47ab64a 100644
 --- a/backend/internal/infra/persistence/postgres/billing/repository.go
 +++ b/backend/internal/infra/persistence/postgres/billing/repository.go
-@@ -195,11 +195,12 @@ func (r *Repo) UpdatePlanWithDefaultPrice(ctx context.Context, plan *domainbilli
+@@ -196,11 +196,12 @@ func (r *Repo) UpdatePlanWithDefaultPrice(ctx context.Context, plan *domainbilli
  	}
  	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
  		planUpdates := map[string]any{
@@ -818,11 +1086,11 @@ index d67293f..aaad682 100644
 +			"is_active":              true,
 +			"permission_group_id":    plan.PermissionGroupID,
  		}
- 		if err := tx.Model(&model.BillingPlan{}).
+ 		if err := tx.Model(&models.BillingPlan{}).
  			Where("id = ?", plan.ID).
-@@ -3078,16 +3079,17 @@ func minInt64(a int64, b int64) int64 {
+@@ -3097,16 +3098,17 @@ func minInt64(a int64, b int64) int64 {
  
- func toPlanDomain(item model.BillingPlan) domainbilling.Plan {
+ func toPlanDomain(item models.BillingPlan) domainbilling.Plan {
  	return domainbilling.Plan{
 -		ID:                  item.ID,
 -		Code:                item.Code,
@@ -850,11 +1118,11 @@ index d67293f..aaad682 100644
  	}
  }
 diff --git a/backend/internal/infra/persistence/postgres/billing/repository_reservation.go b/backend/internal/infra/persistence/postgres/billing/repository_reservation.go
-index db65ee9..dc3a4f8 100644
+index f0bbdfe..f02ef05 100644
 --- a/backend/internal/infra/persistence/postgres/billing/repository_reservation.go
 +++ b/backend/internal/infra/persistence/postgres/billing/repository_reservation.go
 @@ -403,11 +403,14 @@ func sumActivePeriodCreditReservations(
- 	query := tx.Model(&model.UsageReservation{}).
+ 	query := tx.Model(&models.UsageReservation{}).
  		Select("COALESCE(SUM(period_credit_nanousd), 0)").
  		Where(
 -			"user_id = ? AND ((status = ? AND expires_at > ?) OR status = ?) AND period_start_at = ? AND period_end_at = ?",
@@ -870,10 +1138,10 @@ index db65ee9..dc3a4f8 100644
  			periodEnd,
  		)
 diff --git a/backend/internal/transport/http/billing/dto.go b/backend/internal/transport/http/billing/dto.go
-index 19192bb..6076f3b 100644
+index 4b9eb61..52a1cbc 100644
 --- a/backend/internal/transport/http/billing/dto.go
 +++ b/backend/internal/transport/http/billing/dto.go
-@@ -107,13 +107,14 @@ type RedeemCodeRequest struct {
+@@ -109,13 +109,14 @@ type RedeemCodeRequest struct {
  
  // UpdateBillingPlanRequest 保存周期套餐。
  type UpdateBillingPlanRequest struct {
@@ -895,7 +1163,7 @@ index 19192bb..6076f3b 100644
  }
  
  type nullableIntRequest struct {
-@@ -173,17 +174,18 @@ type BillingPriceResponse struct {
+@@ -175,17 +176,18 @@ type BillingPriceResponse struct {
  
  // BillingPlanResponse 面向前端的套餐视图响应。
  type BillingPlanResponse struct {
@@ -925,7 +1193,7 @@ index 19192bb..6076f3b 100644
  }
  
  // SubscriptionResponse 面向前端的订阅视图响应。
-@@ -722,17 +724,18 @@ func toPlanListResponse(views []appbilling.BillingPlanView) []BillingPlanRespons
+@@ -727,17 +729,18 @@ func toPlanListResponse(views []appbilling.BillingPlanView) []BillingPlanRespons
  			})
  		}
  		result = append(result, BillingPlanResponse{
@@ -955,7 +1223,7 @@ index 19192bb..6076f3b 100644
  		})
  	}
  	return result
-@@ -1181,13 +1184,14 @@ func modelPricingInputFromRequest(req UpsertModelPricingRequest) appbilling.Mode
+@@ -1188,13 +1191,14 @@ func modelPricingInputFromRequest(req UpsertModelPricingRequest) appbilling.Mode
  
  func planUpdateInputFromRequest(req UpdateBillingPlanRequest) appbilling.PlanUpdateInput {
  	return appbilling.PlanUpdateInput{
@@ -978,10 +1246,10 @@ index 19192bb..6076f3b 100644
  }
  
 diff --git a/backend/internal/transport/http/billing/handler.go b/backend/internal/transport/http/billing/handler.go
-index 9e143df..c22e111 100644
+index d03cf80..27bec04 100644
 --- a/backend/internal/transport/http/billing/handler.go
 +++ b/backend/internal/transport/http/billing/handler.go
-@@ -778,11 +778,12 @@ func (h *Handler) UpdatePlan(c *gin.Context) {
+@@ -774,11 +774,12 @@ func (h *Handler) UpdatePlan(c *gin.Context) {
  		"billing_plan",
  		strconv.FormatUint(planID, 10),
  		map[string]any{
@@ -1038,275 +1306,11 @@ index 0000000..27e2ce7
 +		t.Fatal("response lost quota interval")
 +	}
 +}
-diff --git a/frontend/features/admin/components/sections/billing/billing-dialogs.tsx b/frontend/features/admin/components/sections/billing/billing-dialogs.tsx
-index 55bd47f..26799ba 100644
---- a/frontend/features/admin/components/sections/billing/billing-dialogs.tsx
-+++ b/frontend/features/admin/components/sections/billing/billing-dialogs.tsx
-@@ -181,6 +181,19 @@ export function PlanBillingDialog({
-                         </SelectContent>
-                       </Select>
-                     </div>
-+                    <div className="space-y-1">
-+                      <p className="text-xs text-muted-foreground">{t("plans.quotaRefreshInterval")}</p>
-+                      <Select value={planForm.quotaRefreshInterval} onValueChange={(value) => setPlanForm({ ...planForm, quotaRefreshInterval: value === "day" ? "day" : "month" })}>
-+                        <SelectTrigger aria-label={t("plans.quotaRefreshInterval")}>
-+                          <SelectValue />
-+                        </SelectTrigger>
-+                        <SelectContent>
-+                          <SelectItem value="day">{t("plans.quotaIntervals.day")}</SelectItem>
-+                          <SelectItem value="month">{t("plans.quotaIntervals.month")}</SelectItem>
-+                        </SelectContent>
-+                      </Select>
-+                      <p className="text-xs text-muted-foreground">{t("plans.quotaRefreshHint")}</p>
-+                    </div>
-                     <div className="space-y-1">
-                       <p className="text-xs text-muted-foreground">{t("plans.periodCredit")}</p>
-                       <Input value={planForm.periodCredit} type="number" min="0" step="0.01" onChange={(event) => setPlanForm({ ...planForm, periodCredit: event.target.value })} />
-diff --git a/frontend/features/admin/components/sections/billing/billing-plan.tsx b/frontend/features/admin/components/sections/billing/billing-plan.tsx
-index d2eb365..34d29ca 100644
---- a/frontend/features/admin/components/sections/billing/billing-plan.tsx
-+++ b/frontend/features/admin/components/sections/billing/billing-plan.tsx
-@@ -49,6 +49,7 @@ export function BillingPlanSection({ plans, setPlans, permissionGroups, loading
-         amountUSD: parsePrice(planForm.amount),
-         currency: "USD",
-         billingInterval: planForm.billingInterval,
-+        quotaRefreshInterval: planForm.quotaRefreshInterval,
-         periodCreditUSD: parsePrice(planForm.periodCredit),
-         permissionGroupID: Number(planForm.permissionGroupID) || undefined,
-       });
-diff --git a/frontend/features/admin/components/sections/billing/billing-tables.tsx b/frontend/features/admin/components/sections/billing/billing-tables.tsx
-index cabb499..b9f75b5 100644
---- a/frontend/features/admin/components/sections/billing/billing-tables.tsx
-+++ b/frontend/features/admin/components/sections/billing/billing-tables.tsx
-@@ -74,7 +74,7 @@ export function PeriodBillingTable({
-                   <TableCell className="py-1.5">
-                     <span>
-                       {formatCreditUSD(plan.periodCreditUSD)}
--                      <span className="ml-1 text-xs text-muted-foreground">{t("plans.perPeriod")}</span>
-+                      <span className="ml-1 text-xs text-muted-foreground">{t(plan.quotaRefreshInterval === "day" ? "plans.perDay" : "plans.perMonth")}</span>
-                     </span>
-                   </TableCell>
-                   <TableCell stickyEnd className="w-[56px] py-1.5 text-right">
-diff --git a/frontend/features/admin/model/billing-settings.ts b/frontend/features/admin/model/billing-settings.ts
-index b53ad7a..bb58bc3 100644
---- a/frontend/features/admin/model/billing-settings.ts
-+++ b/frontend/features/admin/model/billing-settings.ts
-@@ -46,6 +46,7 @@ export type PlanFormState = {
-   description: string;
-   amount: string;
-   billingInterval: string;
-+  quotaRefreshInterval: "day" | "month";
-   periodCredit: string;
-   permissionGroupID: string;
- };
-@@ -265,6 +266,7 @@ export function createPlanFormState(plan: AdminBillingPlanDTO, defaultPermission
-     description: plan.description || "",
-     amount: String((defaultPrice?.amountCents ?? 0) / 100),
-     billingInterval: defaultPrice?.billingInterval || "month",
-+    quotaRefreshInterval: plan.quotaRefreshInterval === "day" ? "day" : "month",
-     periodCredit: String(plan.periodCreditUSD ?? 0),
-     permissionGroupID,
-   };
-diff --git a/frontend/features/settings/components/sections/subscription/settings-subscription.tsx b/frontend/features/settings/components/sections/subscription/settings-subscription.tsx
-index 05ded1c..e3e48f2 100644
---- a/frontend/features/settings/components/sections/subscription/settings-subscription.tsx
-+++ b/frontend/features/settings/components/sections/subscription/settings-subscription.tsx
-@@ -157,6 +157,7 @@ export function SettingsSubscription() {
-   const planFeatureLabels = React.useMemo(
-     () => ({
-       monthlyCredit: (credit: string) => t("plans.features.monthlyCredit", { credit }),
-+      dailyCredit: (credit: string) => t("plans.features.dailyCredit", { credit }),
-       freeModelsNotIncluded: t("plans.features.freeModelsNotIncluded"),
-     }),
-     [t],
-@@ -220,6 +221,47 @@ export function SettingsSubscription() {
-     };
-   }, [accessToken, resolveErrorMessage, t, user]);
- 
-+  React.useEffect(() => {
-+    const end = Date.parse(billingOverview?.periodEndAt ?? "");
-+    if (!Number.isFinite(end)) return;
-+    let disposed = false;
-+    let pending = false;
-+    let timer: ReturnType<typeof setTimeout>;
-+    const refresh = async () => {
-+      if (disposed || pending) return;
-+      if (Date.now() < end) {
-+        timer = setTimeout(() => { void refresh(); }, Math.min(end - Date.now() + 250, 86_400_000));
-+        return;
-+      }
-+      pending = true;
-+      try {
-+        const [data, daily] = await Promise.all([getBillingOverview(accessToken), listBillingDailyUsage(accessToken)]);
-+        if (!disposed && Date.parse(data.overview?.periodEndAt ?? "") > end) {
-+          setBillingOverview(data.overview);
-+          setDailyUsage(daily ?? []);
-+        }
-+      } catch {
-+        // Retry below without interrupting the current page.
-+      } finally {
-+        pending = false;
-+        if (!disposed) timer = setTimeout(() => { void refresh(); }, 60_000);
-+      }
-+    };
-+    const onVisible = () => {
-+      if (document.visibilityState === "visible" && Date.now() >= end) {
-+        clearTimeout(timer);
-+        void refresh();
-+      }
-+    };
-+    timer = setTimeout(() => { void refresh(); }, Math.min(Math.max(end - Date.now() + 250, 1_000), 86_400_000));
-+    document.addEventListener("visibilitychange", onVisible);
-+    return () => {
-+      disposed = true;
-+      clearTimeout(timer);
-+      document.removeEventListener("visibilitychange", onVisible);
-+    };
-+  }, [accessToken, billingOverview]);
-+
-   const loadUsageLogs = React.useCallback(async (page: number, pageSize: number, query: string, status: string, sort: string) => {
-     setUsageLoading(true);
-     try {
-diff --git a/frontend/features/settings/components/sections/subscription/subscription-summary.tsx b/frontend/features/settings/components/sections/subscription/subscription-summary.tsx
-index 7dd6b26..29f5029 100644
---- a/frontend/features/settings/components/sections/subscription/subscription-summary.tsx
-+++ b/frontend/features/settings/components/sections/subscription/subscription-summary.tsx
-@@ -51,6 +51,7 @@ type SubscriptionEntitlementQueueLabels = {
- 
- type PlanFeatureLabels = {
-   monthlyCredit: (credit: string) => string;
-+  dailyCredit: (credit: string) => string;
-   freeModelsNotIncluded: string;
- };
- 
-@@ -310,7 +311,7 @@ export function SubscriptionSummary({
-                 <p className="text-xs font-medium">{t("currentSubscription.title")}</p>
-                 <p className="truncate text-sm font-semibold">{currentPlan?.name ?? t("currentSubscription.none")}</p>
-                 <p className="text-xs text-muted-foreground">
--                  {currentPlan ? `${formatPlanPrice(currentPrice, intervalLabels, billingDisplay)} · ${t("plans.features.monthlyCredit", { credit: formatPlanCredit(periodCredit, billingDisplay) })}` : t("currentSubscription.empty")}
-+                  {currentPlan ? `${formatPlanPrice(currentPrice, intervalLabels, billingDisplay)} · ${t(currentPlan.quotaRefreshInterval === "day" ? "plans.features.dailyCredit" : "plans.features.monthlyCredit", { credit: formatPlanCredit(periodCredit, billingDisplay) })}` : t("currentSubscription.empty")}
-                 </p>
-               </div>
-               <div className="flex shrink-0 items-center gap-2">
-@@ -344,6 +345,12 @@ export function SubscriptionSummary({
-                     ? `${formatShortDate(billingOverview.periodStartAt, locale)} - ${formatShortDate(billingOverview.periodEndAt, locale)}`
-                     : t("periodUsage.currentPeriod")}
-                 </p>
-+                <p className="text-xs text-muted-foreground">
-+                  {t(currentPlan?.quotaRefreshInterval === "day" ? "periodUsage.daily" : "periodUsage.monthly")}
-+                  {billingOverview?.periodEndAt ? ` · ${t("periodUsage.nextRefresh", {
-+                    time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "long" }).format(new Date(billingOverview.periodEndAt)),
-+                  })}` : ""}
-+                </p>
-               </div>
-               <p className="shrink-0 text-xs font-medium text-muted-foreground">{Math.round(periodPercent)}%</p>
-             </div>
-diff --git a/frontend/features/settings/model/subscription-format.ts b/frontend/features/settings/model/subscription-format.ts
-index 40752e1..6e5db03 100644
---- a/frontend/features/settings/model/subscription-format.ts
-+++ b/frontend/features/settings/model/subscription-format.ts
-@@ -308,11 +308,11 @@ export function resolveEPayTypeLabel(type: string, labels: { alipay: string; wxp
- 
- export function resolvePlanFeatures(
-   plan: BillingPlanDTO,
--  labels: { monthlyCredit: (credit: string) => string; freeModelsNotIncluded: string },
-+  labels: { monthlyCredit: (credit: string) => string; dailyCredit: (credit: string) => string; freeModelsNotIncluded: string },
-   billingDisplay: BillingDisplayOptions = DEFAULT_BILLING_DISPLAY,
- ): string[] {
-   const fallback = [
--    labels.monthlyCredit(formatPlanCredit(plan.periodCreditUSD, billingDisplay)),
-+    (plan.quotaRefreshInterval === "day" ? labels.dailyCredit : labels.monthlyCredit)(formatPlanCredit(plan.periodCreditUSD, billingDisplay)),
-     labels.freeModelsNotIncluded,
-   ];
-   try {
-diff --git a/frontend/i18n/messages/en-US/admin-billing.json b/frontend/i18n/messages/en-US/admin-billing.json
-index f30ae23..0f62b1e 100644
---- a/frontend/i18n/messages/en-US/admin-billing.json
-+++ b/frontend/i18n/messages/en-US/admin-billing.json
-@@ -62,7 +62,12 @@
-     "name": "Name",
-     "description": "Description",
-     "price": "Price",
--    "interval": "Interval",
-+    "interval": "Subscription interval",
-+    "quotaRefreshInterval": "Quota refresh interval",
-+    "quotaRefreshHint": "Refreshes at midnight in the server time zone, on the 1st for monthly quotas. Unused credit does not roll over.",
-+    "quotaIntervals": {"day": "Daily", "month": "Monthly"},
-+    "perDay": "/ day",
-+    "perMonth": "/ month",
-     "periodCredit": "Period credit",
-     "permissionGroup": "Permission group",
-     "permissionGroupDescription": "Users subscribed to this plan automatically gain this permission group's model access.",
-diff --git a/frontend/i18n/messages/en-US/settings.json b/frontend/i18n/messages/en-US/settings.json
-index b1e4bee..4cf154d 100644
---- a/frontend/i18n/messages/en-US/settings.json
-+++ b/frontend/i18n/messages/en-US/settings.json
-@@ -477,6 +477,9 @@
-       "subscribe": "Subscribe"
-     },
-     "periodUsage": {
-+      "daily": "Daily refresh · no rollover",
-+      "monthly": "Monthly refresh · no rollover",
-+      "nextRefresh": "Next refresh: {time}",
-       "title": "Plan usage",
-       "currentPeriod": "Current billing period",
-       "used": "Used {value}",
-@@ -616,6 +619,7 @@
-         "freeBlocked": "Base plan"
-       },
-       "features": {
-+        "dailyCredit": "{credit} daily credit",
-         "monthlyCredit": "{credit} monthly credit",
-         "freeModelsNotIncluded": "Free models do not count toward the credit."
-       }
-diff --git a/frontend/i18n/messages/zh-CN/admin-billing.json b/frontend/i18n/messages/zh-CN/admin-billing.json
-index 5638703..e140bcf 100644
---- a/frontend/i18n/messages/zh-CN/admin-billing.json
-+++ b/frontend/i18n/messages/zh-CN/admin-billing.json
-@@ -62,7 +62,12 @@
-     "name": "名称",
-     "description": "说明",
-     "price": "价格",
--    "interval": "周期",
-+    "interval": "订阅周期",
-+    "quotaRefreshInterval": "配额刷新周期",
-+    "quotaRefreshHint": "按服务器时区零点刷新，月额度在每月 1 日刷新；未用完额度不结转。",
-+    "quotaIntervals": {"day": "按日", "month": "按月"},
-+    "perDay": "/ 日",
-+    "perMonth": "/ 月",
-     "periodCredit": "周期用量额度",
-     "permissionGroup": "权限组",
-     "permissionGroupDescription": "订阅此套餐的用户自动获得该权限组的模型访问权限。",
-diff --git a/frontend/i18n/messages/zh-CN/settings.json b/frontend/i18n/messages/zh-CN/settings.json
-index aee95e3..38b4f41 100644
---- a/frontend/i18n/messages/zh-CN/settings.json
-+++ b/frontend/i18n/messages/zh-CN/settings.json
-@@ -477,8 +477,11 @@
-       "subscribe": "订阅"
-     },
-     "periodUsage": {
-+      "daily": "每日刷新 · 不结转",
-+      "monthly": "每月刷新 · 不结转",
-+      "nextRefresh": "下次刷新：{time}",
-       "title": "套餐使用情况",
--      "currentPeriod": "当前计费周期",
-+      "currentPeriod": "当前配额周期",
-       "used": "已使用 {value}",
-       "total": "总额度 {value}"
-     },
-@@ -616,6 +619,7 @@
-         "freeBlocked": "基础方案"
-       },
-       "features": {
-+        "dailyCredit": "{credit} 日额度",
-         "monthlyCredit": "{credit} 月额度",
-         "freeModelsNotIncluded": "免费模型不计入额度"
-       }
 diff --git a/packages/api-contract/src/types.generated.ts b/packages/api-contract/src/types.generated.ts
-index 33ec53b..14e505f 100644
+index 0cad258..3923040 100644
 --- a/packages/api-contract/src/types.generated.ts
 +++ b/packages/api-contract/src/types.generated.ts
-@@ -464,6 +464,7 @@ export interface BillingPlanResponse {
+@@ -519,6 +519,7 @@ export interface BillingPlanResponse {
    periodCreditUSD: number;
    permissionGroupID: number | null;
    prices: BillingPriceResponse[];
@@ -1314,7 +1318,7 @@ index 33ec53b..14e505f 100644
    sortOrder: number;
  }
  
-@@ -3623,6 +3624,7 @@ export interface UpdateBillingPlanRequest {
+@@ -4602,6 +4603,7 @@ export interface UpdateBillingPlanRequest {
    /** @min 0 */
    periodCreditUSD: number;
    permissionGroupID?: number | null;

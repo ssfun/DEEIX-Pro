@@ -11,6 +11,6 @@ python3 "$root/scripts/apply_upstream_patches.py" --check "$target"
 (
   cd "$target"
   node packages/api-contract/scripts/generate.mjs --check
-  cd frontend
+  cd apps/web
   node node_modules/typescript/bin/tsc --noEmit --pretty false
 )

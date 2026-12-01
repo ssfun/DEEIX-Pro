@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def apply(target: Path, check: bool = False) -> None:
     target = target.resolve()
-    if not (target / 'backend/go.mod').is_file() or not (target / 'frontend/package.json').is_file():
+    if not (target / 'backend/go.mod').is_file() or not (target / 'apps/web/package.json').is_file():
         raise ValueError(f'Not a DEEIX-Chat source tree: {target}')
     patches = sorted((ROOT / 'patches').glob('*.patch'))
     if not patches:

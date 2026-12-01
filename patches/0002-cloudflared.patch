@@ -1,17 +1,17 @@
 diff --git a/Dockerfile b/Dockerfile
-index 6b945cd..f5c1d7b 100644
+index b84e13c..1d7f5e9 100644
 --- a/Dockerfile
 +++ b/Dockerfile
-@@ -82,6 +82,8 @@ COPY --from=runtime-deps /etc/timezone /etc/timezone
- COPY --from=backend-builder /out/deeix-chat /app/deeix-chat
- COPY --from=frontend-builder /src/frontend/out /app/frontend/out
+@@ -100,6 +100,8 @@ COPY --from=backend-builder /out/deeix-chat /app/deeix-chat
+ # Runtime path stays /app/frontend/out so existing FRONTEND_DIST_DIR / config.yaml keep working.
+ COPY --from=frontend-builder /src/apps/web/out /app/frontend/out
  COPY LICENSE NOTICE /app/licenses/DEEIX-Chat/
 +COPY --from=cloudflare/cloudflared:latest /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 +COPY --chmod=755 docker/pro-entrypoint.sh /usr/local/bin/pro-entrypoint.sh
  
  ENV FRONTEND_DIST_DIR=/app/frontend/out
  
-@@ -89,4 +91,5 @@ EXPOSE 8080
+@@ -107,4 +109,5 @@ EXPOSE 8080
  
  VOLUME ["/app/storage", "/app/data"]
  
